@@ -369,54 +369,117 @@ export function FileSyncDialog({ onSynced }: Props) {
     if (workbook) setPreviewCount(parseSheet(workbook, name).length);
   };
 
+  const syncOneSheet = async (sheetName: string, dateStr: string): Promise<SyncResult> => {
+    const parsedRows = parseSheet(workbook!, sheetName);
+    if (!parsedRows.length) {
+      return { success: true, worksheet: sheetName, attempted: 0, created: 0, errors: [], created_invoices: [] };
+    }
+    const name = patientName.trim() || "TEST Test";
+    try {
+      const { data: r, error } = await supabase.functions.invoke("sync-invoices-from-file", {
+        body: { worksheetName: sheetName, invoiceDate: dateStr, patientName: name, parsedRows, debug },
+      });
+      if (!error && r && (r as SyncResult).success) return r as SyncResult;
+    } catch {
+      // fall through to browser sync
+    }
+    return await syncInvoicesInBrowser(sheetName, name, parsedRows, dateStr);
+  };
+
   const runSync = async () => {
-    if (!workbook || !worksheetName) {
-      toast({ title: "Pick a file & sheet", description: "Upload a workbook and choose the sheet.", variant: "destructive" });
+    if (!workbook) {
+      toast({ title: "Pick a file", description: "Upload a workbook first.", variant: "destructive" });
+      return;
+    }
+    if (syncMode === "day" && !worksheetName) {
+      toast({ title: "Pick a sheet", description: "Choose the worksheet to sync.", variant: "destructive" });
       return;
     }
     setLoading(true);
     setResult(null);
+    setMonthProgress(null);
     try {
-      const parsedRows = parseSheet(workbook, worksheetName);
-      if (!parsedRows.length) {
-        throw new Error(`Sheet "${worksheetName}" has no rows with medicine names in column A and quantities in column E.`);
+      if (syncMode === "day") {
+        const parsedRows = parseSheet(workbook, worksheetName);
+        if (!parsedRows.length) {
+          throw new Error(`Sheet "${worksheetName}" has no rows with medicine names in column A and quantities in column E.`);
+        }
+        const syncResult = await syncOneSheet(worksheetName, invoiceDate);
+        setResult(syncResult);
+        if (syncResult.success) {
+          toast({
+            title: "Sync complete",
+            description: `${syncResult.created ?? 0}/${syncResult.attempted ?? parsedRows.length} invoice(s) created${syncResult.errors?.length ? `, ${syncResult.errors.length} skipped` : ""}.`,
+          });
+          onSynced?.({
+            created: syncResult.created ?? 0,
+            skipped: syncResult.errors?.length ?? 0,
+            worksheet: syncResult.worksheet,
+            invoiceIds: syncResult.created_invoices?.map((i) => i.invoice_id).filter(Boolean) as string[] | undefined,
+          });
+        } else {
+          toast({ title: "Sync failed", description: syncResult.error || "Unknown error", variant: "destructive" });
+        }
+        return;
       }
-      const { data: r, error } = await supabase.functions.invoke("sync-invoices-from-file", {
-        body: {
-          worksheetName,
-          invoiceDate,
-          patientName: patientName.trim() || "TEST Test",
-          parsedRows,
-          debug,
-        },
-      });
-      const syncResult = error || !r
-        ? await syncInvoicesInBrowser(worksheetName, patientName.trim() || "TEST Test", parsedRows, invoiceDate)
-        : r as SyncResult;
-      setResult(syncResult);
-      if (syncResult.success) {
-        const attempted = syncResult.attempted ?? parsedRows.length;
-        toast({
-          title: debug ? "Debug sync complete" : "Sync complete",
-          description: `${syncResult.created ?? 0}/${attempted} invoice(s) created${syncResult.errors?.length ? `, ${syncResult.errors.length} skipped` : ""}.`,
+
+      // Whole month: every sheet named as a day number (1..31)
+      const [yearStr, monthStr] = monthValue.split("-");
+      const year = Number(yearStr);
+      const month = Number(monthStr);
+      if (!year || !month) throw new Error("Pick a valid month.");
+      const daySheets = sheetNames
+        .filter((n) => /^\d{1,2}$/.test(n.trim()) && Number(n.trim()) >= 1 && Number(n.trim()) <= 31)
+        .sort((a, b) => Number(a) - Number(b));
+      if (!daySheets.length) throw new Error("No day-numbered sheets (1–31) found in this workbook.");
+
+      let created = 0;
+      let attempted = 0;
+      const allErrors: NonNullable<SyncResult["errors"]> = [];
+      const allCreated: NonNullable<SyncResult["created_invoices"]> = [];
+      const ids: string[] = [];
+
+      for (const sheet of daySheets) {
+        const day = Number(sheet);
+        const daysInMonth = new Date(year, month, 0).getDate();
+        if (day > daysInMonth) continue;
+        const dateStr = `${yearStr}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        setMonthProgress(`Syncing sheet "${sheet}" (${dateStr})…`);
+        const r = await syncOneSheet(sheet, dateStr);
+        if (!r.success) {
+          allErrors.push({ row: 0, position: 0, medicine: `Sheet ${sheet}`, qty: 0, reason: r.error || "Sync failed" });
+          continue;
+        }
+        created += r.created ?? 0;
+        attempted += r.attempted ?? 0;
+        (r.errors || []).forEach((e) => allErrors.push({ ...e, medicine: `[${sheet}] ${e.medicine}` }));
+        (r.created_invoices || []).forEach((c) => {
+          allCreated.push({ ...c, medicine: `[${sheet}] ${c.medicine}` });
+          if (c.invoice_id) ids.push(c.invoice_id);
         });
-        onSynced?.({
-          created: syncResult.created ?? 0,
-          skipped: syncResult.errors?.length ?? 0,
-          worksheet: syncResult.worksheet,
-          invoiceIds: syncResult.created_invoices?.map((invoice) => invoice.invoice_id).filter(Boolean) as string[] | undefined,
-        });
-      } else {
-        toast({ title: "Sync failed", description: syncResult.error || "Unknown error", variant: "destructive" });
       }
+
+      const monthResult: SyncResult = {
+        success: true,
+        worksheet: `${monthValue} (${daySheets.length} sheet(s))`,
+        attempted,
+        created,
+        errors: allErrors,
+        created_invoices: allCreated,
+      };
+      setResult(monthResult);
+      toast({ title: "Month sync complete", description: `${created}/${attempted} invoice(s) created${allErrors.length ? `, ${allErrors.length} skipped` : ""}.` });
+      onSynced?.({ created, skipped: allErrors.length, worksheet: monthResult.worksheet, invoiceIds: ids });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setResult({ success: false, error: msg });
       toast({ title: "Sync failed", description: msg, variant: "destructive" });
     } finally {
       setLoading(false);
+      setMonthProgress(null);
     }
   };
+
 
   const runDeleteByDate = async () => {
     if (!deleteDate) return;
