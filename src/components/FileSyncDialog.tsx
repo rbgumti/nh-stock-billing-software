@@ -279,6 +279,10 @@ export function FileSyncDialog({ onSynced }: Props) {
   const [result, setResult] = useState<SyncResult | null>(null);
   const [deleteDate, setDeleteDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [deleting, setDeleting] = useState(false);
+  const [syncMode, setSyncMode] = useState<"day" | "month">("day");
+  const [monthValue, setMonthValue] = useState(() => new Date().toISOString().slice(0, 7));
+  const [monthProgress, setMonthProgress] = useState<string | null>(null);
+
 
   const parseFormulaNumbers = (raw: unknown): number[] => {
     if (raw === null || raw === undefined) return [];
