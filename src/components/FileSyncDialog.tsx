@@ -279,14 +279,21 @@ export function FileSyncDialog({ onSynced }: Props) {
   const [result, setResult] = useState<SyncResult | null>(null);
   const [deleteDate, setDeleteDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [deleting, setDeleting] = useState(false);
+  const [syncMode, setSyncMode] = useState<"day" | "month">("day");
+  const [monthValue, setMonthValue] = useState(() => new Date().toISOString().slice(0, 7));
+  const [monthProgress, setMonthProgress] = useState<string | null>(null);
+
 
   const parseFormulaNumbers = (raw: unknown): number[] => {
     if (raw === null || raw === undefined) return [];
     let s = String(raw).trim();
     if (!s) return [];
     if (s.startsWith("=")) s = s.slice(1);
-    if (!/^[\d+\s.]+$/.test(s)) return [];
-    return s.split("+").map((t) => Number(t.trim())).filter((n) => Number.isFinite(n) && n > 0);
+    // Only plain arithmetic of literal numbers is usable (no cell refs / functions)
+    if (!s || /[a-zA-Z]/.test(s)) return [];
+    if (!/^[\d+\-*/(),.\s]+$/.test(s)) return [];
+    const nums = s.match(/\d+(?:\.\d+)?/g) || [];
+    return nums.map(Number).filter((n) => Number.isFinite(n) && n > 0);
   };
 
   const totalFormulaNumbers = (raw: unknown): number | null => {
@@ -295,19 +302,21 @@ export function FileSyncDialog({ onSynced }: Props) {
     return nums.reduce((sum, n) => sum + n, 0);
   };
 
-  const readQty = (raw: unknown): number[] => {
-    if (raw === null || raw === undefined) return [];
+  const readQtyFromCell = (cell: ExcelJS.Cell): number[] => {
+    const raw = cell.value as any;
     if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return [raw];
-    if (typeof raw === "object" && raw !== null) {
-      const obj = raw as { formula?: unknown; result?: unknown };
-      if ("result" in obj && typeof obj.result === "number" && obj.result > 0) return [obj.result];
-      if ("formula" in obj && obj.formula != null) {
-        const formulaTotal = totalFormulaNumbers(`=${String(obj.formula)}`);
-        if (formulaTotal && formulaTotal > 0) return [formulaTotal];
+    if (raw && typeof raw === "object") {
+      if (typeof raw.result === "number" && raw.result > 0) return [raw.result];
+      if (raw.formula != null) {
+        const t = totalFormulaNumbers(String(raw.formula));
+        if (t && t > 0) return [t];
       }
+      if (raw.sharedFormula != null && typeof raw.result === "number" && raw.result > 0) return [raw.result];
     }
-    const formulaTotal = totalFormulaNumbers(raw);
-    return formulaTotal && formulaTotal > 0 ? [formulaTotal] : [];
+    const fromValue = totalFormulaNumbers(raw);
+    if (fromValue && fromValue > 0) return [fromValue];
+    const fromText = totalFormulaNumbers(cell.text);
+    return fromText && fromText > 0 ? [fromText] : [];
   };
 
   const parseSheet = (wb: ExcelJS.Workbook, name: string): ParsedWorkbookRow[] => {
@@ -318,17 +327,19 @@ export function FileSyncDialog({ onSynced }: Props) {
       const row = ws.getRow(rowNum);
       const medicineName = String(row.getCell(1).text || row.getCell(1).value || "").trim();
       if (!medicineName || isSummaryRow(medicineName)) continue;
-      const quantities = readQty(row.getCell(5).value);
+      const quantities = readQtyFromCell(row.getCell(5));
       if (!quantities.length) continue;
-      const rateRaw = row.getCell(9).value;
+      const rateCell = row.getCell(9);
+      const rateRaw = rateCell.value as any;
       let rate: number | null = null;
       if (typeof rateRaw === "number" && Number.isFinite(rateRaw)) rate = rateRaw;
-      else if (rateRaw && typeof rateRaw === "object" && "result" in (rateRaw as any) && typeof (rateRaw as any).result === "number") rate = (rateRaw as any).result;
-      else { const n = Number(String(rateRaw ?? "").trim()); if (Number.isFinite(n) && n > 0) rate = n; }
+      else if (rateRaw && typeof rateRaw === "object" && typeof rateRaw.result === "number") rate = rateRaw.result;
+      else { const n = Number(String(rateCell.text ?? "").replace(/[^\d.]/g, "").trim()); if (Number.isFinite(n) && n > 0) rate = n; }
       out.push({ row: rowNum, medicineName, quantities, rate });
     }
     return out;
   };
+
 
   const onFile = async (f: File | null) => {
     setFile(f);
@@ -358,54 +369,117 @@ export function FileSyncDialog({ onSynced }: Props) {
     if (workbook) setPreviewCount(parseSheet(workbook, name).length);
   };
 
+  const syncOneSheet = async (sheetName: string, dateStr: string): Promise<SyncResult> => {
+    const parsedRows = parseSheet(workbook!, sheetName);
+    if (!parsedRows.length) {
+      return { success: true, worksheet: sheetName, attempted: 0, created: 0, errors: [], created_invoices: [] };
+    }
+    const name = patientName.trim() || "TEST Test";
+    try {
+      const { data: r, error } = await supabase.functions.invoke("sync-invoices-from-file", {
+        body: { worksheetName: sheetName, invoiceDate: dateStr, patientName: name, parsedRows, debug },
+      });
+      if (!error && r && (r as SyncResult).success) return r as SyncResult;
+    } catch {
+      // fall through to browser sync
+    }
+    return await syncInvoicesInBrowser(sheetName, name, parsedRows, dateStr);
+  };
+
   const runSync = async () => {
-    if (!workbook || !worksheetName) {
-      toast({ title: "Pick a file & sheet", description: "Upload a workbook and choose the sheet.", variant: "destructive" });
+    if (!workbook) {
+      toast({ title: "Pick a file", description: "Upload a workbook first.", variant: "destructive" });
+      return;
+    }
+    if (syncMode === "day" && !worksheetName) {
+      toast({ title: "Pick a sheet", description: "Choose the worksheet to sync.", variant: "destructive" });
       return;
     }
     setLoading(true);
     setResult(null);
+    setMonthProgress(null);
     try {
-      const parsedRows = parseSheet(workbook, worksheetName);
-      if (!parsedRows.length) {
-        throw new Error(`Sheet "${worksheetName}" has no rows with medicine names in column A and quantities in column E.`);
+      if (syncMode === "day") {
+        const parsedRows = parseSheet(workbook, worksheetName);
+        if (!parsedRows.length) {
+          throw new Error(`Sheet "${worksheetName}" has no rows with medicine names in column A and quantities in column E.`);
+        }
+        const syncResult = await syncOneSheet(worksheetName, invoiceDate);
+        setResult(syncResult);
+        if (syncResult.success) {
+          toast({
+            title: "Sync complete",
+            description: `${syncResult.created ?? 0}/${syncResult.attempted ?? parsedRows.length} invoice(s) created${syncResult.errors?.length ? `, ${syncResult.errors.length} skipped` : ""}.`,
+          });
+          onSynced?.({
+            created: syncResult.created ?? 0,
+            skipped: syncResult.errors?.length ?? 0,
+            worksheet: syncResult.worksheet,
+            invoiceIds: syncResult.created_invoices?.map((i) => i.invoice_id).filter(Boolean) as string[] | undefined,
+          });
+        } else {
+          toast({ title: "Sync failed", description: syncResult.error || "Unknown error", variant: "destructive" });
+        }
+        return;
       }
-      const { data: r, error } = await supabase.functions.invoke("sync-invoices-from-file", {
-        body: {
-          worksheetName,
-          invoiceDate,
-          patientName: patientName.trim() || "TEST Test",
-          parsedRows,
-          debug,
-        },
-      });
-      const syncResult = error || !r
-        ? await syncInvoicesInBrowser(worksheetName, patientName.trim() || "TEST Test", parsedRows, invoiceDate)
-        : r as SyncResult;
-      setResult(syncResult);
-      if (syncResult.success) {
-        const attempted = syncResult.attempted ?? parsedRows.length;
-        toast({
-          title: debug ? "Debug sync complete" : "Sync complete",
-          description: `${syncResult.created ?? 0}/${attempted} invoice(s) created${syncResult.errors?.length ? `, ${syncResult.errors.length} skipped` : ""}.`,
+
+      // Whole month: every sheet named as a day number (1..31)
+      const [yearStr, monthStr] = monthValue.split("-");
+      const year = Number(yearStr);
+      const month = Number(monthStr);
+      if (!year || !month) throw new Error("Pick a valid month.");
+      const daySheets = sheetNames
+        .filter((n) => /^\d{1,2}$/.test(n.trim()) && Number(n.trim()) >= 1 && Number(n.trim()) <= 31)
+        .sort((a, b) => Number(a) - Number(b));
+      if (!daySheets.length) throw new Error("No day-numbered sheets (1–31) found in this workbook.");
+
+      let created = 0;
+      let attempted = 0;
+      const allErrors: NonNullable<SyncResult["errors"]> = [];
+      const allCreated: NonNullable<SyncResult["created_invoices"]> = [];
+      const ids: string[] = [];
+
+      for (const sheet of daySheets) {
+        const day = Number(sheet);
+        const daysInMonth = new Date(year, month, 0).getDate();
+        if (day > daysInMonth) continue;
+        const dateStr = `${yearStr}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        setMonthProgress(`Syncing sheet "${sheet}" (${dateStr})…`);
+        const r = await syncOneSheet(sheet, dateStr);
+        if (!r.success) {
+          allErrors.push({ row: 0, position: 0, medicine: `Sheet ${sheet}`, qty: 0, reason: r.error || "Sync failed" });
+          continue;
+        }
+        created += r.created ?? 0;
+        attempted += r.attempted ?? 0;
+        (r.errors || []).forEach((e) => allErrors.push({ ...e, medicine: `[${sheet}] ${e.medicine}` }));
+        (r.created_invoices || []).forEach((c) => {
+          allCreated.push({ ...c, medicine: `[${sheet}] ${c.medicine}` });
+          if (c.invoice_id) ids.push(c.invoice_id);
         });
-        onSynced?.({
-          created: syncResult.created ?? 0,
-          skipped: syncResult.errors?.length ?? 0,
-          worksheet: syncResult.worksheet,
-          invoiceIds: syncResult.created_invoices?.map((invoice) => invoice.invoice_id).filter(Boolean) as string[] | undefined,
-        });
-      } else {
-        toast({ title: "Sync failed", description: syncResult.error || "Unknown error", variant: "destructive" });
       }
+
+      const monthResult: SyncResult = {
+        success: true,
+        worksheet: `${monthValue} (${daySheets.length} sheet(s))`,
+        attempted,
+        created,
+        errors: allErrors,
+        created_invoices: allCreated,
+      };
+      setResult(monthResult);
+      toast({ title: "Month sync complete", description: `${created}/${attempted} invoice(s) created${allErrors.length ? `, ${allErrors.length} skipped` : ""}.` });
+      onSynced?.({ created, skipped: allErrors.length, worksheet: monthResult.worksheet, invoiceIds: ids });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setResult({ success: false, error: msg });
       toast({ title: "Sync failed", description: msg, variant: "destructive" });
     } finally {
       setLoading(false);
+      setMonthProgress(null);
     }
   };
+
 
   const runDeleteByDate = async () => {
     if (!deleteDate) return;
@@ -464,30 +538,54 @@ export function FileSyncDialog({ onSynced }: Props) {
             <Input id="fsFile" type="file" accept=".xlsx,.xlsm"
               onChange={(e) => onFile(e.target.files?.[0] || null)} />
           </div>
-          {sheetNames.length > 0 && (
-            <div>
-              <Label htmlFor="fsWs">Worksheet</Label>
-              <Select value={worksheetName} onValueChange={onSheetChange}>
-                <SelectTrigger id="fsWs"><SelectValue placeholder="Pick a sheet" /></SelectTrigger>
-                <SelectContent>
-                  {sheetNames.map((n) => (
-                    <SelectItem key={n} value={n}>{n}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {previewCount !== null && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  {previewCount === 0
-                    ? "No quantities found in column E on this sheet."
-                    : `Will attempt to create ${previewCount} invoice(s) from this sheet.`}
-                </p>
+          <div>
+            <Label>Sync scope</Label>
+            <div className="flex gap-2 mt-1">
+              <Button type="button" size="sm" variant={syncMode === "day" ? "default" : "outline"}
+                className="flex-1" onClick={() => setSyncMode("day")}>Single day</Button>
+              <Button type="button" size="sm" variant={syncMode === "month" ? "default" : "outline"}
+                className="flex-1" onClick={() => setSyncMode("month")}>Whole month</Button>
+            </div>
+          </div>
+
+          {syncMode === "day" ? (
+            <>
+              {sheetNames.length > 0 && (
+                <div>
+                  <Label htmlFor="fsWs">Worksheet</Label>
+                  <Select value={worksheetName} onValueChange={onSheetChange}>
+                    <SelectTrigger id="fsWs"><SelectValue placeholder="Pick a sheet" /></SelectTrigger>
+                    <SelectContent>
+                      {sheetNames.map((n) => (
+                        <SelectItem key={n} value={n}>{n}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {previewCount !== null && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {previewCount === 0
+                        ? "No quantities found in column E on this sheet."
+                        : `Will attempt to create ${previewCount} invoice(s) from this sheet.`}
+                    </p>
+                  )}
+                </div>
               )}
+              <div>
+                <Label htmlFor="fsDate">Invoice date</Label>
+                <Input id="fsDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+              </div>
+            </>
+          ) : (
+            <div>
+              <Label htmlFor="fsMonth">Month</Label>
+              <Input id="fsMonth" type="month" value={monthValue} onChange={(e) => setMonthValue(e.target.value)} />
+              <p className="text-xs text-muted-foreground mt-1">
+                Every sheet named as a day number (1–31) is synced, each dated to that day of the selected month.
+                {sheetNames.length > 0 && ` Found ${sheetNames.filter((n) => /^\d{1,2}$/.test(n.trim())).length} day sheet(s).`}
+              </p>
             </div>
           )}
-          <div>
-            <Label htmlFor="fsDate">Invoice date</Label>
-            <Input id="fsDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
-          </div>
+
           <div>
             <Label htmlFor="fsPn">Patient name</Label>
             <Input id="fsPn" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
@@ -497,7 +595,9 @@ export function FileSyncDialog({ onSynced }: Props) {
             the <strong>Issued to Patients</strong> column (E). Unit price uses the
             <strong> Rate</strong> column (I) when present.
           </p>
+          {monthProgress && <p className="text-xs text-emerald-500">{monthProgress}</p>}
         </div>
+
 
         {result && (
           <div className="mt-3 max-h-48 overflow-auto rounded-md border border-border p-3 text-sm space-y-1">
@@ -548,7 +648,7 @@ export function FileSyncDialog({ onSynced }: Props) {
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>Close</Button>
-          <Button onClick={runSync} disabled={loading || !workbook || !worksheetName}
+          <Button onClick={runSync} disabled={loading || !workbook || (syncMode === "day" && !worksheetName)}
             className="bg-gradient-to-r from-emerald-500 to-cyan text-white">
             {loading ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Syncing…</>
               : <><FileSpreadsheet className="h-4 w-4 mr-2" />Sync Now</>}
