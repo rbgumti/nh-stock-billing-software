@@ -538,30 +538,54 @@ export function FileSyncDialog({ onSynced }: Props) {
             <Input id="fsFile" type="file" accept=".xlsx,.xlsm"
               onChange={(e) => onFile(e.target.files?.[0] || null)} />
           </div>
-          {sheetNames.length > 0 && (
-            <div>
-              <Label htmlFor="fsWs">Worksheet</Label>
-              <Select value={worksheetName} onValueChange={onSheetChange}>
-                <SelectTrigger id="fsWs"><SelectValue placeholder="Pick a sheet" /></SelectTrigger>
-                <SelectContent>
-                  {sheetNames.map((n) => (
-                    <SelectItem key={n} value={n}>{n}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {previewCount !== null && (
-                <p className="text-xs text-muted-foreground mt-1">
-                  {previewCount === 0
-                    ? "No quantities found in column E on this sheet."
-                    : `Will attempt to create ${previewCount} invoice(s) from this sheet.`}
-                </p>
+          <div>
+            <Label>Sync scope</Label>
+            <div className="flex gap-2 mt-1">
+              <Button type="button" size="sm" variant={syncMode === "day" ? "default" : "outline"}
+                className="flex-1" onClick={() => setSyncMode("day")}>Single day</Button>
+              <Button type="button" size="sm" variant={syncMode === "month" ? "default" : "outline"}
+                className="flex-1" onClick={() => setSyncMode("month")}>Whole month</Button>
+            </div>
+          </div>
+
+          {syncMode === "day" ? (
+            <>
+              {sheetNames.length > 0 && (
+                <div>
+                  <Label htmlFor="fsWs">Worksheet</Label>
+                  <Select value={worksheetName} onValueChange={onSheetChange}>
+                    <SelectTrigger id="fsWs"><SelectValue placeholder="Pick a sheet" /></SelectTrigger>
+                    <SelectContent>
+                      {sheetNames.map((n) => (
+                        <SelectItem key={n} value={n}>{n}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {previewCount !== null && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {previewCount === 0
+                        ? "No quantities found in column E on this sheet."
+                        : `Will attempt to create ${previewCount} invoice(s) from this sheet.`}
+                    </p>
+                  )}
+                </div>
               )}
+              <div>
+                <Label htmlFor="fsDate">Invoice date</Label>
+                <Input id="fsDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
+              </div>
+            </>
+          ) : (
+            <div>
+              <Label htmlFor="fsMonth">Month</Label>
+              <Input id="fsMonth" type="month" value={monthValue} onChange={(e) => setMonthValue(e.target.value)} />
+              <p className="text-xs text-muted-foreground mt-1">
+                Every sheet named as a day number (1–31) is synced, each dated to that day of the selected month.
+                {sheetNames.length > 0 && ` Found ${sheetNames.filter((n) => /^\d{1,2}$/.test(n.trim())).length} day sheet(s).`}
+              </p>
             </div>
           )}
-          <div>
-            <Label htmlFor="fsDate">Invoice date</Label>
-            <Input id="fsDate" type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} />
-          </div>
+
           <div>
             <Label htmlFor="fsPn">Patient name</Label>
             <Input id="fsPn" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
