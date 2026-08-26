@@ -595,7 +595,9 @@ export function FileSyncDialog({ onSynced }: Props) {
             the <strong>Issued to Patients</strong> column (E). Unit price uses the
             <strong> Rate</strong> column (I) when present.
           </p>
+          {monthProgress && <p className="text-xs text-emerald-500">{monthProgress}</p>}
         </div>
+
 
         {result && (
           <div className="mt-3 max-h-48 overflow-auto rounded-md border border-border p-3 text-sm space-y-1">
