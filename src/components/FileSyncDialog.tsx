@@ -285,8 +285,11 @@ export function FileSyncDialog({ onSynced }: Props) {
     let s = String(raw).trim();
     if (!s) return [];
     if (s.startsWith("=")) s = s.slice(1);
-    if (!/^[\d+\s.]+$/.test(s)) return [];
-    return s.split("+").map((t) => Number(t.trim())).filter((n) => Number.isFinite(n) && n > 0);
+    // Only plain arithmetic of literal numbers is usable (no cell refs / functions)
+    if (!s || /[a-zA-Z]/.test(s)) return [];
+    if (!/^[\d+\-*/(),.\s]+$/.test(s)) return [];
+    const nums = s.match(/\d+(?:\.\d+)?/g) || [];
+    return nums.map(Number).filter((n) => Number.isFinite(n) && n > 0);
   };
 
   const totalFormulaNumbers = (raw: unknown): number | null => {
@@ -295,19 +298,21 @@ export function FileSyncDialog({ onSynced }: Props) {
     return nums.reduce((sum, n) => sum + n, 0);
   };
 
-  const readQty = (raw: unknown): number[] => {
-    if (raw === null || raw === undefined) return [];
+  const readQtyFromCell = (cell: ExcelJS.Cell): number[] => {
+    const raw = cell.value as any;
     if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return [raw];
-    if (typeof raw === "object" && raw !== null) {
-      const obj = raw as { formula?: unknown; result?: unknown };
-      if ("result" in obj && typeof obj.result === "number" && obj.result > 0) return [obj.result];
-      if ("formula" in obj && obj.formula != null) {
-        const formulaTotal = totalFormulaNumbers(`=${String(obj.formula)}`);
-        if (formulaTotal && formulaTotal > 0) return [formulaTotal];
+    if (raw && typeof raw === "object") {
+      if (typeof raw.result === "number" && raw.result > 0) return [raw.result];
+      if (raw.formula != null) {
+        const t = totalFormulaNumbers(String(raw.formula));
+        if (t && t > 0) return [t];
       }
+      if (raw.sharedFormula != null && typeof raw.result === "number" && raw.result > 0) return [raw.result];
     }
-    const formulaTotal = totalFormulaNumbers(raw);
-    return formulaTotal && formulaTotal > 0 ? [formulaTotal] : [];
+    const fromValue = totalFormulaNumbers(raw);
+    if (fromValue && fromValue > 0) return [fromValue];
+    const fromText = totalFormulaNumbers(cell.text);
+    return fromText && fromText > 0 ? [fromText] : [];
   };
 
   const parseSheet = (wb: ExcelJS.Workbook, name: string): ParsedWorkbookRow[] => {
@@ -318,17 +323,19 @@ export function FileSyncDialog({ onSynced }: Props) {
       const row = ws.getRow(rowNum);
       const medicineName = String(row.getCell(1).text || row.getCell(1).value || "").trim();
       if (!medicineName || isSummaryRow(medicineName)) continue;
-      const quantities = readQty(row.getCell(5).value);
+      const quantities = readQtyFromCell(row.getCell(5));
       if (!quantities.length) continue;
-      const rateRaw = row.getCell(9).value;
+      const rateCell = row.getCell(9);
+      const rateRaw = rateCell.value as any;
       let rate: number | null = null;
       if (typeof rateRaw === "number" && Number.isFinite(rateRaw)) rate = rateRaw;
-      else if (rateRaw && typeof rateRaw === "object" && "result" in (rateRaw as any) && typeof (rateRaw as any).result === "number") rate = (rateRaw as any).result;
-      else { const n = Number(String(rateRaw ?? "").trim()); if (Number.isFinite(n) && n > 0) rate = n; }
+      else if (rateRaw && typeof rateRaw === "object" && typeof rateRaw.result === "number") rate = rateRaw.result;
+      else { const n = Number(String(rateCell.text ?? "").replace(/[^\d.]/g, "").trim()); if (Number.isFinite(n) && n > 0) rate = n; }
       out.push({ row: rowNum, medicineName, quantities, rate });
     }
     return out;
   };
+
 
   const onFile = async (f: File | null) => {
     setFile(f);
