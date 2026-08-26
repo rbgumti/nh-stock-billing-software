@@ -646,7 +646,7 @@ export function FileSyncDialog({ onSynced }: Props) {
 
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)} disabled={loading}>Close</Button>
-          <Button onClick={runSync} disabled={loading || !workbook || !worksheetName}
+          <Button onClick={runSync} disabled={loading || !workbook || (syncMode === "day" && !worksheetName)}
             className="bg-gradient-to-r from-emerald-500 to-cyan text-white">
             {loading ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Syncing…</>
               : <><FileSpreadsheet className="h-4 w-4 mr-2" />Sync Now</>}
