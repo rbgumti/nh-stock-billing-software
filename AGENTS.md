@@ -1,0 +1,2 @@
+# Architecture rules
+- Keep Microsoft authorization, provider file reads, and invoice creation inside authenticated Edge Functions; store each signed-in user's connection handle encrypted server-side so staff credentials never cross account boundaries.
