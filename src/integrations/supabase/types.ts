@@ -39,6 +39,37 @@ export type Database = {
         }
         Relationships: []
       }
+      app_user_connections: {
+        Row: {
+          connection_key_ciphertext: string
+          connector_id: string
+          created_at: string
+          id: string
+          reconnect_required: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          connection_key_ciphertext: string
+          connector_id: string
+          created_at?: string
+          id?: string
+          reconnect_required?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          connection_key_ciphertext?: string
+          connector_id?: string
+          created_at?: string
+          id?: string
+          reconnect_required?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       appointments: {
         Row: {
           appointment_date: string
@@ -284,6 +315,114 @@ export type Database = {
           salary?: number | null
           status?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      excel_invoice_sync_rows: {
+        Row: {
+          created_at: string
+          id: string
+          last_quantities: NonNullable<Json>
+          medicine_name: string
+          row_number: number
+          updated_at: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          last_quantities?: NonNullable<Json>
+          medicine_name?: string
+          row_number: number
+          updated_at?: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          last_quantities?: NonNullable<Json>
+          medicine_name?: string
+          row_number?: number
+          updated_at?: string
+          workbook_id?: string
+          worksheet_id?: string
+        }
+        Relationships: []
+      }
+      excel_invoice_sync_segments: {
+        Row: {
+          created_at: string
+          id: string
+          invoice_id: string | null
+          invoice_number: string | null
+          medicine_name: string
+          quantity: number
+          row_number: number
+          segment_index: number
+          status: string
+          updated_at: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          medicine_name: string
+          quantity: number
+          row_number: number
+          segment_index: number
+          status?: string
+          updated_at?: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          invoice_id?: string | null
+          invoice_number?: string | null
+          medicine_name?: string
+          quantity?: number
+          row_number?: number
+          segment_index?: number
+          status?: string
+          updated_at?: string
+          workbook_id?: string
+          worksheet_id?: string
+        }
+        Relationships: []
+      }
+      excel_invoice_sync_workbooks: {
+        Row: {
+          baseline_complete: boolean
+          created_at: string
+          id: string
+          updated_at: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          baseline_complete?: boolean
+          created_at?: string
+          id?: string
+          updated_at?: string
+          workbook_id: string
+          worksheet_id: string
+        }
+        Update: {
+          baseline_complete?: boolean
+          created_at?: string
+          id?: string
+          updated_at?: string
+          workbook_id?: string
+          worksheet_id?: string
         }
         Relationships: []
       }
@@ -1261,6 +1400,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      create_excel_sync_invoice: {
+        Args: {
+          p_batch_no: string
+          p_created_by: string
+          p_expiry_date: string
+          p_medicine_name: string
+          p_patient_id: string
+          p_patient_name: string
+          p_patient_phone: string
+          p_quantity: number
+          p_row_number: number
+          p_segment_index: number
+          p_sheet_name: string
+          p_stock_item_id: number
+          p_unit_price: number
+          p_workbook_id: string
+          p_worksheet_id: string
+        }
+        Returns: Json
+      }
       get_email_by_username: { Args: { p_username: string }; Returns: string }
       has_role: {
         Args: {
