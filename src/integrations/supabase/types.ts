@@ -22,6 +22,7 @@ export type Database = {
           updated_at: string
           value: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -56,6 +57,7 @@ export type Database = {
           type: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           appointment_date: string
           appointment_time?: string | null
@@ -111,6 +113,7 @@ export type Database = {
           notes: string | null
           status: string | null
         }
+        ComputedFields: never
         Insert: {
           check_in?: string | null
           check_out?: string | null
@@ -168,6 +171,7 @@ export type Database = {
           tapentadol_patients: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           adjustments?: number | null
           advances?: Json | null
@@ -242,6 +246,7 @@ export type Database = {
           status: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           aadhar_number?: string | null
           address?: string | null
@@ -302,6 +307,7 @@ export type Database = {
           total: number
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           batch_no?: string | null
           created_at?: string
@@ -386,6 +392,7 @@ export type Database = {
           total: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -488,6 +495,7 @@ export type Database = {
           updated_at: string
           visit_type: string | null
         }
+        ComputedFields: never
         Insert: {
           aadhar_card?: string | null
           address?: string | null
@@ -586,6 +594,7 @@ export type Database = {
           prescription_id: string | null
           quantity: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           dosage?: string | null
@@ -638,6 +647,7 @@ export type Database = {
           status: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           appointment_id?: string | null
           created_at?: string
@@ -703,6 +713,7 @@ export type Database = {
           user_id: string
           username: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -744,6 +755,7 @@ export type Database = {
           total_price: number | null
           unit_price: number
         }
+        ComputedFields: never
         Insert: {
           batch_no?: string | null
           created_at?: string
@@ -836,6 +848,7 @@ export type Database = {
           total_amount: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -926,6 +939,7 @@ export type Database = {
           status: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           allowances?: number | null
           basic_salary?: number | null
@@ -978,6 +992,7 @@ export type Database = {
           working_days: number | null
           year: number
         }
+        ComputedFields: never
         Insert: {
           advance_pending?: number | null
           advances?: number | null
@@ -1034,6 +1049,7 @@ export type Database = {
           sequence_type: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           current_value?: number
           id?: string
@@ -1069,6 +1085,7 @@ export type Database = {
           unit_price: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           batch_no?: string | null
           category?: string
@@ -1124,6 +1141,7 @@ export type Database = {
           supplier_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -1187,6 +1205,7 @@ export type Database = {
           phone: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           contact_person?: string | null
@@ -1222,6 +1241,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1249,7 +1269,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      snapshot_opening_stock: { Args: never; Returns: undefined }
+      snapshot_opening_stock: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
     }
     Enums: {
       app_role:
