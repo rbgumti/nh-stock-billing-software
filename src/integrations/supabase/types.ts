@@ -1428,6 +1428,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      initialize_excel_invoice_baseline: {
+        Args: { p_rows: Json; p_workbook_id: string; p_worksheet_id: string }
+        Returns: boolean
+      }
       snapshot_opening_stock: {
         Args: Record<PropertyKey, never>
         Returns: undefined

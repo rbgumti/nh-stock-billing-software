@@ -8,6 +8,13 @@
       "when": 1796210820041,
       "tag": "0000_microsoft_excel_invoice_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796210985071,
+      "tag": "0001_add_excel_invoice_baseline",
+      "breakpoints": true
     }
   ]
 }
