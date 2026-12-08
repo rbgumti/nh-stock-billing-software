@@ -9,6 +9,7 @@ import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/hooks/useAuthContext";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
+import MicrosoftExcelOAuthReturn from "./pages/MicrosoftExcelOAuthReturn";
 
 // Lazy load the entire authenticated app shell (sidebar, header, routes)
 // This keeps the Auth page lightning fast - no sidebar/heavy components loaded
@@ -45,6 +46,7 @@ const App = () => (
           <BrowserRouter>
             <Routes>
               <Route path="/auth" element={<Auth />} />
+              <Route path="/oauth/microsoft-excel/return" element={<MicrosoftExcelOAuthReturn />} />
               <Route path="*" element={
                 <Suspense fallback={<LoadingFallback />}>
                   <AuthenticatedApp />

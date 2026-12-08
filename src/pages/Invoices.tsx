@@ -17,6 +17,7 @@ import { preloadPatients } from "@/hooks/usePatientCache";
 import { preloadStockItems } from "@/hooks/useStockStore";
 import { FileSyncDialog, type SyncSummary } from "@/components/FileSyncDialog";
 import { DeleteSyncedDialog } from "@/components/DeleteSyncedDialog";
+import { MicrosoftExcelInvoiceSync } from "@/components/MicrosoftExcelInvoiceSync";
 
 const formatInvoiceDate = (dateStr: string) => {
   try {
@@ -595,6 +596,8 @@ export default function Invoices() {
           </Button>
         </div>
       </div>
+
+      <MicrosoftExcelInvoiceSync onSynced={handleSyncComplete} />
 
       {syncBanner && (
         <div
