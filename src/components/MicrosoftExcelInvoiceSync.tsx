@@ -53,7 +53,7 @@ function waitForOAuthCompletion(popup: Window): Promise<void> {
     };
 
     const onMessage = (event: MessageEvent) => {
-      const message = event.data as { type?: unknown; connectorId?: unknown; reason?: unknown } | null;
+      const message = event.data as { type?: unknown; connectorId?: unknown; reason?: unknown; keepOpen?: unknown } | null;
       if (
         event.origin !== window.location.origin ||
         event.source !== popup ||
@@ -63,7 +63,11 @@ function waitForOAuthCompletion(popup: Window): Promise<void> {
 
       cleanup();
       if (message.type === "appUserConnectorOAuthComplete") resolve();
-      else reject(new Error(typeof message.reason === "string" ? message.reason : "Microsoft sign-in did not finish."));
+      else {
+        const failure = new Error(typeof message.reason === "string" ? message.reason : "Microsoft sign-in did not finish.") as Error & { keepOpen?: boolean };
+        failure.keepOpen = message.keepOpen === true;
+        reject(failure);
+      }
     };
 
     window.addEventListener("message", onMessage);
@@ -85,7 +89,7 @@ function displayTime(timestamp: number): string {
 
 export function MicrosoftExcelInvoiceSync({ onSynced }: Props) {
   const { user } = useAuth();
-  const { invalidateCache, loadStockItems } = useStockStore();
+  const { invalidateCache, forceRefresh } = useStockStore();
   const [status, setStatus] = useState<ConnectionStatus | null>(null);
   const [selectedWorksheet, setSelectedWorksheet] = useState("");
   const [checking, setChecking] = useState(true);
@@ -169,7 +173,7 @@ export function MicrosoftExcelInvoiceSync({ onSynced }: Props) {
       if (created > 0) {
         invalidateCache();
         await new Promise((resolve) => window.setTimeout(resolve, 300));
-        await loadStockItems(true);
+        forceRefresh();
       }
       if (created > 0 || skipped > 0) {
         const invoiceIds = (data.created_invoices || [])
@@ -184,7 +188,7 @@ export function MicrosoftExcelInvoiceSync({ onSynced }: Props) {
       }
 
       if (created) setMessage(`${created} invoice${created === 1 ? "" : "s"} created from this worksheet.`);
-      else if (skipped) setMessage(`${skipped} new entry${skipped === 1 ? " needs" : "ies need"} attention.`);
+      else if (skipped) setMessage(skipped === 1 ? "1 new entry needs attention." : `${skipped} new entries need attention.`);
       else if (data.warnings?.length) setMessage("Invoices were created; some stock quantities could not be deducted.");
       else setMessage("Workbook checked. No new entries.");
     } catch (error) {
@@ -193,7 +197,7 @@ export function MicrosoftExcelInvoiceSync({ onSynced }: Props) {
       runningRef.current = false;
       setSyncing(false);
     }
-  }, [invalidateCache, loadStockItems, selectedWorksheet, status?.connected]);
+  }, [forceRefresh, invalidateCache, selectedWorksheet, status?.connected]);
 
   useEffect(() => {
     syncRef.current = runSync;
@@ -234,7 +238,7 @@ export function MicrosoftExcelInvoiceSync({ onSynced }: Props) {
       setMessage("Microsoft account connected.");
       await loadConnection();
     } catch (error) {
-      popup.close();
+      if (!(error instanceof Error && "keepOpen" in error && error.keepOpen === true)) popup.close();
       setMessage(error instanceof Error ? error.message : "Microsoft sign-in did not finish.");
     } finally {
       setConnecting(false);

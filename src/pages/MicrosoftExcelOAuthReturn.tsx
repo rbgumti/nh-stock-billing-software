@@ -10,14 +10,15 @@ export default function MicrosoftExcelOAuthReturn() {
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
-    const notify = (type: "appUserConnectorOAuthComplete" | "appUserConnectorOAuthFailed", reason?: string) => {
-      window.opener?.postMessage({ type, connectorId: CONNECTOR_ID, reason }, window.location.origin);
+    window.history.replaceState(null, "", window.location.pathname);
+    const notify = (type: "appUserConnectorOAuthComplete" | "appUserConnectorOAuthFailed", reason?: string, keepOpen = false) => {
+      window.opener?.postMessage({ type, connectorId: CONNECTOR_ID, reason, keepOpen }, window.location.origin);
     };
     const closePopup = () => window.setTimeout(() => window.close(), 500);
 
     const fail = (reason: string, keepOpen = false) => {
       if (active) setMessage(reason);
-      notify("appUserConnectorOAuthFailed", reason);
+      notify("appUserConnectorOAuthFailed", reason, keepOpen);
       if (!keepOpen) closePopup();
     };
 
